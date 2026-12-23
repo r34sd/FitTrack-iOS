@@ -1,0 +1,10 @@
+version: 1
+bundleID: com.example.FitTrack
+product: FitTrack
+iconPath: Resources/AppIcon.png
+infoPath: Resources/Info.plist
+entitlementsPath: Resources/FitTrack.entitlements
+extensions:
+  - product: FitTrackWidget
+    infoPath: Resources/Widget-Info.plist
+    entitlementsPath: Resources/FitTrack.entitlements
