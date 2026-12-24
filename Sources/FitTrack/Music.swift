@@ -27,7 +27,7 @@ struct Track: Identifiable, Hashable {
     let artist: String
     /// Set for the user's own songs (My Music).
     var fileURL: URL? = nil
-    var id: String { fileURL?.lastPathComponent ?? (title + "|" + artist) }
+    var id: String { fileURL?.absoluteString ?? (title + "|" + artist) }
     var query: String { "\(title) \(artist)" }
     var youtubeID: String? { Track.youtubeIDs[id] }
 

@@ -24,18 +24,17 @@ private struct SearchResponse: Decodable {
 final class MusicPlayer: ObservableObject {
     enum Mode { case unknown, youtube, fullSongs, previews, local }
 
-    /// Embedded cover art of the user's own songs, by file URL.
-    private var localArtwork: [URL: UIImage] = [:]
+    /// The user's own songs being played, by URL, and the cover art last shown.
+    private var localSongs: [URL: LocalSong] = [:]
+    private var lastCover: (url: URL, image: UIImage?)?
 
     // MARK: My Music (the user's own files: full songs, plays with the screen locked)
 
     func playLocal(_ songs: [LocalSong], at start: Int = 0, shuffled: Bool = false) {
         guard !songs.isEmpty else { return }
         stopEverything()
-        localArtwork = [:]
-        for song in songs {
-            if let art = song.artwork { localArtwork[song.url] = art }
-        }
+        localSongs = Dictionary(songs.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
+        lastCover = nil
         var tracks = songs.map { Track(title: $0.title, artist: $0.artist, fileURL: $0.url) }
         var startIndex = min(max(start, 0), tracks.count - 1)
         if shuffled {
@@ -55,7 +54,11 @@ final class MusicPlayer: ObservableObject {
     }
 
     func localImage(for track: Track) -> UIImage? {
-        track.fileURL.flatMap { localArtwork[$0] }
+        guard let url = track.fileURL else { return nil }
+        if let lastCover, lastCover.url == url { return lastCover.image }
+        let image = localSongs[url]?.cover
+        lastCover = (url, image)
+        return image
     }
 
     @Published private(set) var mode: Mode = .unknown

@@ -1,22 +1,31 @@
 import AVFoundation
+import MediaPlayer
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A song file the user added (Files import, Wi-Fi transfer or USB).
+/// One of the user's own songs: a file added to FitTrack (Files import, Wi-Fi transfer or USB),
+/// or a song downloaded in the Music app, which FitTrack only reads (`libraryItem` is set).
 struct LocalSong: Identifiable {
     let url: URL
     var title: String
     var artist: String
     var duration: Double
     var artwork: UIImage?
-    var id: String { url.lastPathComponent }
+    var libraryItem: MPMediaItem?
+    var id: String { url.absoluteString }
+    /// Cover art. For Music app songs it's only loaded when shown, as there can be thousands.
+    var cover: UIImage? { artwork ?? libraryItem?.artwork?.image(at: CGSize(width: 300, height: 300)) }
 }
 
-/// The user's own songs, stored in the app's Documents/Music folder.
+/// The user's own songs: files in the app's Documents/Music folder, and songs downloaded in the Music app.
 @MainActor
 final class MusicLibrary: ObservableObject {
     @Published private(set) var songs: [LocalSong] = []
     @Published private(set) var isScanning = false
+    /// Whether FitTrack may read the Music app's songs.
+    @Published private(set) var access = MPMediaLibrary.authorizationStatus()
+    /// Downloaded songs that are copy-protected (Apple Music subscription), so only the Music app can play them.
+    @Published private(set) var protectedCount = 0
 
     static let audioExtensions: Set<String> = ["mp3", "m4a", "aac", "wav", "aif", "aiff", "caf", "flac", "alac", "m4b"]
 
@@ -69,14 +78,48 @@ final class MusicLibrary: ObservableObject {
             .filter(Self.isAudio)
 
         var loaded: [LocalSong] = []
+        let known = songs.filter { $0.libraryItem == nil }
         for file in files {
-            if let existing = songs.first(where: { $0.url == file }) {
+            if let existing = known.first(where: { $0.url == file }) {
                 loaded.append(existing)
             } else {
                 loaded.append(await Self.readSong(file))
             }
         }
+        access = MPMediaLibrary.authorizationStatus()
+        let library = access == .authorized ? await Self.musicAppSongs() : (songs: [], protected: 0)
+        protectedCount = library.protected
+        // A song that was also added to FitTrack is listed once.
+        func key(_ s: LocalSong) -> String { "\(s.title.lowercased())|\(s.artist.lowercased())|\(Int(s.duration.rounded()))" }
+        var seen = Set(loaded.map(key))
+        loaded += library.songs.filter { seen.insert(key($0)).inserted }
         songs = loaded.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+    }
+
+    /// Asks to read the Music app's songs (iOS shows the question once), then lists them.
+    func requestAccess() async {
+        _ = await MPMediaLibrary.requestAuthorization()
+        await reload()
+    }
+
+    /// Songs downloaded to this iPhone in the Music app, and how many are copy-protected.
+    nonisolated private static func musicAppSongs() async -> (songs: [LocalSong], protected: Int) {
+        let query = MPMediaQuery.songs()
+        query.addFilterPredicate(MPMediaPropertyPredicate(value: false, forProperty: MPMediaItemPropertyIsCloudItem))
+        var found: [LocalSong] = []
+        var protected = 0
+        for item in query.items ?? [] {
+            guard let url = item.assetURL, !item.hasProtectedAsset else {
+                protected += 1
+                continue
+            }
+            found.append(LocalSong(url: url,
+                                   title: item.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled",
+                                   artist: item.artist.flatMap { $0.isEmpty ? nil : $0 } ?? "Unknown artist",
+                                   duration: item.playbackDuration,
+                                   libraryItem: item))
+        }
+        return (found, protected)
     }
 
     nonisolated static func readSong(_ url: URL) async -> LocalSong {
@@ -140,9 +183,12 @@ final class MusicLibrary: ObservableObject {
         sharedSong = songs.first { $0.url == dest }
     }
 
+    /// Deletes FitTrack's copy. Songs in the Music app are never touched.
     func delete(_ song: LocalSong) {
+        guard song.libraryItem == nil else { return }
         try? FileManager.default.removeItem(at: song.url)
         songs.removeAll { $0.url == song.url }
+        Task { await reload() }   // the Music app may have the same song
     }
 }
 
@@ -169,7 +215,7 @@ struct MyMusicCard: View {
                             .font(.titleMedium)
                             .foregroundStyle(Ink.text)
                         Text(library.songs.isEmpty
-                             ? "Add your own songs. They play with the screen locked."
+                             ? "The songs on this iPhone. They play with the screen locked."
                              : "\(library.songs.count) song\(library.songs.count == 1 ? "" : "s") · plays with the screen locked")
                             .font(.bodySmall)
                             .foregroundStyle(Ink.text2)
@@ -190,6 +236,7 @@ struct MyMusicCard: View {
 struct LocalLibraryView: View {
     @EnvironmentObject var library: MusicLibrary
     @EnvironmentObject var player: MusicPlayer
+    @Environment(\.openURL) private var openURL
     @State private var showImporter = false
     @State private var showTransfer = false
     @State private var toast: String?
@@ -209,6 +256,25 @@ struct LocalLibraryView: View {
                 }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
+            }
+
+            if library.access != .authorized {
+                Section {
+                    Button {
+                        if library.access == .notDetermined {
+                            Task { await library.requestAccess() }
+                        } else if let url = URL(string: UIApplication.openSettingsURLString) {
+                            openURL(url)
+                        }
+                    } label: {
+                        Label("Show songs from the Music app", systemImage: "music.note.list")
+                    }
+                } footer: {
+                    Text(library.access == .notDetermined
+                         ? "Allow access, and the songs downloaded in your Music app appear here."
+                         : "To see the songs downloaded in your Music app, turn on Media & Apple Music for FitTrack in Settings.")
+                }
+                .listRowBackground(Ink.card)
             }
 
             Section {
@@ -243,7 +309,7 @@ struct LocalLibraryView: View {
 
             Section {
                 if library.songs.isEmpty {
-                    Text(library.isScanning ? "Loading…" : "No songs yet. Add MP3, M4A, WAV or FLAC files using one of the options above.")
+                    Text(library.isScanning ? "Loading…" : "No songs yet. Songs downloaded in the Music app appear here, or add MP3, M4A, WAV or FLAC files using the options above.")
                         .foregroundStyle(.secondary)
                 }
                 ForEach(Array(library.songs.enumerated()), id: \.element.id) { index, song in
@@ -251,7 +317,7 @@ struct LocalLibraryView: View {
                         player.playLocal(library.songs, at: index)
                     } label: {
                         HStack(spacing: 12) {
-                            ArtworkView(url: nil, colors: [.indigo, .purple], size: 46, image: song.artwork)
+                            ArtworkView(url: nil, colors: [.indigo, .purple], size: 46, image: song.cover)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(song.title)
                                     .foregroundStyle(player.isCurrentFile(song.url) ? Ink.aqua : Ink.text)
@@ -270,15 +336,21 @@ struct LocalLibraryView: View {
                         }
                     }
                     .swipeActions {
-                        Button(role: .destructive) {
-                            library.delete(song)
-                        } label: {
-                            Label("Delete", systemImage: "trash")
+                        if song.libraryItem == nil {
+                            Button(role: .destructive) {
+                                library.delete(song)
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
                         }
                     }
                 }
             } header: {
                 Overline("Songs (\(library.songs.count))")
+            } footer: {
+                if library.protectedCount > 0 {
+                    Text("\(library.protectedCount) more downloaded from Apple Music \(library.protectedCount == 1 ? "is" : "are") copy-protected and can only be played in the Music app.")
+                }
             }
             .listRowBackground(Ink.card)
         }
@@ -286,7 +358,9 @@ struct LocalLibraryView: View {
         .navigationTitle("My Music")
         .toolbarBackground(Ink.bg, for: .navigationBar)
         .refreshable { await library.reload() }
-        .task { await library.reload() }
+        .task {
+            if library.access == .notDetermined { await library.requestAccess() } else { await library.reload() }
+        }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             Task {

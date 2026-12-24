@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSAppleMusicUsageDescription</key>
-	<string>FitTrack plays your workout playlists with Apple Music.</string>
+	<string>FitTrack plays the songs on this iPhone, and your workout playlists with Apple Music.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>FitTrack uses your iPhone's motion sensors to count steps, distance and floors, and to track your walks and runs.</string>
 	<key>NSLocalNetworkUsageDescription</key>

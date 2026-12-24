@@ -34,6 +34,7 @@ An iPhone fitness app for logging workouts, tracking routes and steps, and train
 
 **Music**
 - Workout playlists played through YouTube's embedded player, Apple Music (subscription needed) or 30-second previews
+- Songs downloaded in the Music app, once you allow access (not copy-protected Apple Music downloads)
 - Your own songs, added from Files, another app's Share menu, Wi-Fi or USB
 
 **You**
