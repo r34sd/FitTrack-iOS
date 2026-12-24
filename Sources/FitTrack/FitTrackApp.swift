@@ -34,6 +34,8 @@ struct FitTrackApp: App {
                     // The stamina test finishes itself at 12:00.
                     let store = appDelegate.store
                     routes.onAutoFinish = { [weak store] done in store?.logRoute(done) }
+                    routes.onMessage = { [weak store] message in store?.show(Toast(message: message)) }
+                    routes.restore()
                     auto.watch(motion: motion, routes: routes, store: store)
                     await auto.importHistory(into: store)
                     await library.reload()

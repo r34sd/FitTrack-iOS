@@ -6,6 +6,7 @@ struct RoutesView: View {
     @EnvironmentObject var store: WorkoutStore
     @EnvironmentObject var routes: RouteTracker
     @StateObject private var finder = TrackFinder()
+    @StateObject private var connection = Connection()
     @Environment(\.openURL) private var openURL
 
     @State private var camera: MapCameraPosition = .userLocation(fallback: .automatic)
@@ -61,15 +62,25 @@ struct RoutesView: View {
         Map(position: $camera, selection: $selection) {
             UserAnnotation()
 
-            if let guide = routes.session?.guide ?? finder.route {
-                MapPolyline(guide.polyline)
-                    .stroke(Ink.aqua.opacity(0.9), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round, dash: [2, 10]))
+            if routes.session == nil, let route = finder.route {
+                MapPolyline(route.polyline).stroke(Ink.aqua.opacity(0.9), style: guideStroke)
+            }
+            if let guide = routes.session?.guide, !guide.back {
+                MapPolyline(coordinates: guide.ahead.map(\.coordinate)).stroke(Ink.aqua.opacity(0.9), style: guideStroke)
             }
 
             if let s = routes.session, s.points.count > 1 {
                 MapPolyline(coordinates: s.points)
                     .stroke(LinearGradient(colors: Brand.ember, startPoint: .leading, endPoint: .trailing),
                             style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+            }
+
+            // The way back lies on the walked line, so it's drawn over it.
+            if let guide = routes.session?.guide, guide.back {
+                MapPolyline(coordinates: guide.ahead.map(\.coordinate)).stroke(Ink.aqua, style: guideStroke)
+            }
+            if let start = routes.session?.points.first {
+                Annotation("Start", coordinate: start) { RouteDot(color: .green) }
             }
 
             if routes.session == nil {
@@ -87,6 +98,8 @@ struct RoutesView: View {
             MapScaleView()
         }
     }
+
+    private var guideStroke: StrokeStyle { StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round, dash: [2, 10]) }
 
     // MARK: Header & search
 
@@ -262,7 +275,7 @@ struct RoutesView: View {
             .padding(.vertical, 12)
 
             GradientButton(title: "Start & follow route", symbol: "location.north.line.fill", colors: Brand.aqua) {
-                routes.start(finder.mode.activity, guide: finder.route)
+                routes.start(finder.mode.activity, guide: PathGuide(finder.route))
             }
             HStack(spacing: 10) {
                 OutlineButton(title: "Google Maps", symbol: "map") {
@@ -289,11 +302,6 @@ struct RoutesView: View {
                         .foregroundStyle(Ink.gold)
                 }
                 Spacer()
-                if s.guide != nil {
-                    Label("Following route", systemImage: "location.north.line.fill")
-                        .font(.labelMedium)
-                        .foregroundStyle(Ink.aqua)
-                }
             }
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 VStack(spacing: 0) {
@@ -329,6 +337,21 @@ struct RoutesView: View {
                 }
             }
             .padding(.bottom, 14)
+
+            if let guide = s.guide {
+                GuideStrip(guide: guide)
+                    .padding(.bottom, 10)
+            } else if s.points.count > 5, s.testDuration == nil {
+                OutlineButton(title: "Take me back the way I came", symbol: "arrow.uturn.backward") { routes.takeMeBack() }
+                    .padding(.bottom, 10)
+            }
+            if connection.offline {
+                Text("No internet, so the map may be blank here. Your path is still recorded and guides you back.")
+                    .font(.labelMedium)
+                    .foregroundStyle(Ink.text3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 10)
+            }
 
             HStack(spacing: 10) {
                 RoundIconButton(symbol: "trash", size: 52, tint: Ink.text2) { confirmDiscard = true }
@@ -459,22 +482,26 @@ struct RouteMapView: View {
             MapPolyline(coordinates: coordinates)
                 .stroke(LinearGradient(colors: Brand.ember, startPoint: .leading, endPoint: .trailing),
                         style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-            if let first = coordinates.first {
-                Annotation("Start", coordinate: first) {
-                    Circle().fill(Ink.aqua).frame(width: 14, height: 14)
-                        .overlay(Circle().strokeBorder(.white, lineWidth: 2))
-                }
-            }
-            if let last = coordinates.last {
-                Annotation("Finish", coordinate: last) {
-                    Circle().fill(Ink.ember).frame(width: 14, height: 14)
-                        .overlay(Circle().strokeBorder(.white, lineWidth: 2))
-                }
+            if let first = coordinates.first, let last = coordinates.last {
+                // One marker when the walk ended where it began, so the names don't cover each other.
+                let sameSpot = metresBetween(RoutePoint(first), RoutePoint(last)) < 25
+                Annotation(sameSpot ? "Start & end" : "Start", coordinate: first) { RouteDot(color: .green) }
+                if !sameSpot { Annotation("End", coordinate: last) { RouteDot(color: Ink.ember) } }
             }
         }
         .mapStyle(.standard(elevation: .flat))
         .frame(height: 220)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Ink.hairlineBright))
+    }
+}
+
+/// Marks where a route starts or ends.
+struct RouteDot: View {
+    let color: Color
+
+    var body: some View {
+        Circle().fill(color).frame(width: 16, height: 16)
+            .overlay(Circle().strokeBorder(.white, lineWidth: 2))
     }
 }

@@ -23,6 +23,9 @@ An iPhone fitness app for logging workouts, tracking routes and steps, and train
 
 **Routes**
 - Live GPS tracking on a map, with auto-pause and elevation profiles
+- "Take me back the way I came": guides you to the start along your own track with an arrow, the distance left and an alert if you leave the line. It needs GPS, not internet
+- The walk in progress is saved about every 10 seconds and recovered if the app closes or the battery dies
+- Saved walks keep their line, start and end, and can be followed again or back to the start
 - Finds places to walk, run or cycle near you or in any area you search
 
 **Timer**
@@ -57,6 +60,12 @@ bash -l scripts/build.sh
 
 # Build and install on a connected iPhone
 bash -l scripts/build.sh run
+```
+
+The way-back guidance can be tested without an iPhone:
+
+```bash
+bash -l scripts/test-wayback.sh
 ```
 
 Developer Mode must be on in the iPhone's settings. Apps installed with a free Apple ID stop opening after 7 days and need to be installed again.

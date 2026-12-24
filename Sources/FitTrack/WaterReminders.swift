@@ -164,6 +164,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse) async {
         let action = response.actionIdentifier
+        let aboutRoute = response.notification.request.identifier == RouteTracker.alertID
         await MainActor.run {
             switch action {
             case WaterReminders.drinkAction:
@@ -172,7 +173,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
             case WaterReminders.snoozeAction:
                 reminders.snooze()
             default:
-                store.selectedTab = 0
+                store.selectedTab = aboutRoute ? 2 : 0
             }
         }
     }

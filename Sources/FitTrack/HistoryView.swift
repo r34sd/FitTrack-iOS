@@ -78,6 +78,8 @@ struct ElevationCard: View {
 
 struct WorkoutDetail: View {
     @EnvironmentObject var store: WorkoutStore
+    @EnvironmentObject var routes: RouteTracker
+    @EnvironmentObject var motion: MotionTracker
     let workout: Workout
 
     var body: some View {
@@ -139,6 +141,7 @@ struct WorkoutDetail: View {
 
                 if workout.route != nil {
                     RouteMapView(coordinates: workout.routeCoordinates)
+                    followButtons
                 }
 
                 if let alts = workout.altitudes, alts.count > 2 {
@@ -199,6 +202,32 @@ struct WorkoutDetail: View {
         .navigationTitle(workout.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Ink.bg, for: .navigationBar)
+    }
+
+    /// Follow a saved line again, or back to where it started.
+    private var followButtons: some View {
+        let points = workout.route ?? []
+        let type: ActivityType = workout.kind.usesGPS ? workout.kind : .walking
+        let free = routes.session == nil && motion.session == nil
+        func follow(_ guide: PathGuide?) {
+            routes.start(type, guide: guide)
+            store.selectedTab = 2
+        }
+        return VStack(spacing: 10) {
+            GradientButton(title: "Guide me back to the start", symbol: "arrow.uturn.backward", colors: Brand.aqua, enabled: free) {
+                follow(PathGuide(points.reversed(), back: true))
+            }
+            OutlineButton(title: "Follow this route again", symbol: "point.topleft.down.curvedto.point.bottomright.up") {
+                follow(PathGuide(points))
+            }
+            .disabled(!free)
+            .opacity(free ? 1 : 0.4)
+            Text(free ? "This line is saved on your iPhone, so both work without internet." : "Finish your current session first.")
+                .font(.labelMedium)
+                .foregroundStyle(Ink.text3)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+        }
     }
 
     private func metric(_ value: String, _ label: String) -> some View {

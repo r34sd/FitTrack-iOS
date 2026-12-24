@@ -136,11 +136,6 @@ struct Workout: Identifiable, Codable, Hashable {
     var isStrengthSession: Bool { !exercises.isEmpty }
 }
 
-struct RoutePoint: Codable, Hashable {
-    var lat: Double
-    var lon: Double
-}
-
 struct DayStat: Identifiable {
     let day: Date
     let minutes: Int

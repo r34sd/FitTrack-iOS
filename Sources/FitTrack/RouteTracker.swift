@@ -2,6 +2,7 @@ import CoreLocation
 import CoreMotion
 import MapKit
 import SwiftUI
+import UserNotifications
 
 /// GPS tracking for walks, runs and rides (Core Location), plus the user's position for the map.
 @MainActor
@@ -18,8 +19,8 @@ final class RouteTracker: NSObject, ObservableObject {
         var steps: Int = 0
         var pausedAt: Date? = nil
         var pausedTotal: TimeInterval = 0
-        /// Planned route to follow (from the track finder), drawn under the live track.
-        var guide: MKRoute? = nil
+        /// The line being followed: a planned route, a saved one, or the way back.
+        var guide: PathGuide? = nil
         /// Altitude (m) for each point, for the elevation profile.
         var altitudes: [Double] = []
         var maxAltitude: Double? = nil
@@ -47,8 +48,12 @@ final class RouteTracker: NSObject, ObservableObject {
     private var altBaseline: Double?
     private var usingBarometer = false
     private var testTimer: Timer?
+    private let saver = TrackSaver()
+    private var savedAt = Date.distantPast
     /// Called when a session finishes by itself (end of the stamina test).
     var onAutoFinish: ((Session) -> Void)?
+    /// Shows a short message in the app.
+    var onMessage: ((String) -> Void)?
 
     override init() {
         super.init()
@@ -83,17 +88,50 @@ final class RouteTracker: NSObject, ObservableObject {
 
     // MARK: Session
 
-    func start(_ type: ActivityType, guide: MKRoute? = nil, testDuration: TimeInterval? = nil, auto: Bool = false) {
+    func start(_ type: ActivityType, guide: PathGuide? = nil, testDuration: TimeInterval? = nil, auto: Bool = false) {
         guard session == nil else { return }
         var s = Session(type: type, start: Date())
         s.guide = guide
         s.testDuration = testDuration
         s.autoStarted = auto
+        if guide != nil { askToNotify() }
+        run(s)
+    }
+
+    /// Brings back a walk that was cut off because the app was closed or the phone switched off.
+    func restore() {
+        guard session == nil, let t = saver.read(), let type = ActivityType(rawValue: t.type) else { return }
+        let now = Date()
+        var s = Session(type: type, start: t.start)
+        s.points = t.points.map(\.coordinate)
+        s.altitudes = t.altitudes
+        s.maxAltitude = t.maxAltitude
+        s.distance = t.distance
+        s.elevationGain = t.elevationGain
+        s.steps = t.steps
+        s.autoStarted = t.autoStarted
+        s.autoPaused = t.autoPaused
+        s.pausedTotal = t.pausedTotal
+        s.guide = t.guide.flatMap { PathGuide($0, back: t.back) }
+        // After a short break carry on by itself; after a long one wait to be resumed.
+        if t.pausedAt == nil, now.timeIntervalSince(t.savedAt) < 30 * 60 {
+            s.pausedTotal += max(0, now.timeIntervalSince(t.savedAt))
+        } else {
+            s.pausedAt = t.pausedAt ?? t.savedAt
+        }
+        run(s)
+        onMessage?("Your \(type.label.lowercased()) session was recovered. "
+            + (s.pausedAt == nil ? "Still recording." : s.autoPaused ? "It continues when you move." : "It's paused."))
+    }
+
+    private func run(_ s: Session) {
         session = s
+        save()
+        let type = s.type
         lastLocation = nil
         altBaseline = nil
         startBarometer()
-        if let limit = testDuration {
+        if let limit = s.testDuration {
             testTimer?.invalidate()
             testTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
                 Task { @MainActor in
@@ -121,6 +159,69 @@ final class RouteTracker: NSObject, ObservableObject {
         }
     }
 
+    /// Keeps the walk on disk, so it survives the app being closed or the battery dying.
+    private func save() {
+        guard let s = session else { return }
+        savedAt = Date()
+        saver.save(SavedTrack(type: s.type.rawValue, start: s.start, savedAt: savedAt, pausedAt: s.pausedAt, pausedTotal: s.pausedTotal,
+                              autoPaused: s.autoPaused, points: s.points.map(RoutePoint.init), altitudes: s.altitudes,
+                              maxAltitude: s.maxAltitude, distance: s.distance, elevationGain: s.elevationGain, steps: s.steps,
+                              autoStarted: s.autoStarted, guide: s.guide?.points, back: s.guide?.back == true))
+    }
+
+    // MARK: Guiding
+
+    /// Guides the user back to the start along the track they walked. Works without internet.
+    func takeMeBack() {
+        guard let s = session else { return }
+        let here = location.map { RoutePoint($0.coordinate) }
+        var guide = PathGuide.wayBack(s.points.map(RoutePoint.init) + (here.map { [$0] } ?? []))
+        if let here { guide?.update(here) }
+        session?.guide = guide
+        save()
+        askToNotify()
+    }
+
+    func stopGuiding() {
+        session?.guide = nil
+        save()
+    }
+
+    private func updateGuide(_ here: CLLocation) {
+        guard let guide = session?.guide, here.horizontalAccuracy >= 0, here.horizontalAccuracy <= 30,
+              abs(here.timestamp.timeIntervalSinceNow) < 15 else { return }
+        var next = guide
+        let now = next.update(RoutePoint(here.coordinate))
+        session?.guide = next
+        if now.arrived {
+            if guide.progress?.arrived != true { alert(guide.back ? "You're back where you started." : "You've reached the end of the route.") }
+        } else if now.offPath, guide.progress?.offPath == false {
+            alert("You've left the line. Head \(compassPoint(now.direction)) to rejoin it.")
+        }
+    }
+
+    /// Vibrates and shows a message, as a notification when the phone is locked or another app is open.
+    private func alert(_ message: String) {
+        if UIApplication.shared.applicationState == .active {
+            Haptics.phase()
+            onMessage?(message)
+        } else {
+            let content = UNMutableNotificationContent()
+            content.title = "FitTrack"
+            content.body = message
+            content.sound = .default
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.alertID, content: content, trigger: nil))
+        }
+    }
+
+    nonisolated static let alertID = "route-guide"
+
+    private func askToNotify() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    // MARK: Pause & finish
+
     var isPaused: Bool { session?.pausedAt != nil }
 
     func togglePause() {
@@ -133,6 +234,7 @@ final class RouteTracker: NSObject, ObservableObject {
             s.pausedAt = Date()
         }
         session = s
+        save()
     }
 
     func finish() -> Session? {
@@ -176,13 +278,16 @@ final class RouteTracker: NSObject, ObservableObject {
         if paused && s.pausedAt == nil {
             togglePause()
             session?.autoPaused = true
+            save()
         } else if !paused && s.autoPaused && s.pausedAt != nil {
             togglePause()
             session?.autoPaused = false
+            save()
         }
     }
 
     private func stopSessionHardware() {
+        saver.clear()
         testTimer?.invalidate()
         testTimer = nil
         altimeter.stopRelativeAltitudeUpdates()
@@ -194,6 +299,12 @@ final class RouteTracker: NSObject, ObservableObject {
     fileprivate func handle(_ locations: [CLLocation]) {
         guard let newest = locations.last else { return }
         location = newest
+        record(locations)
+        updateGuide(newest)
+        if session != nil, Date().timeIntervalSince(savedAt) > 10 { save() }
+    }
+
+    private func record(_ locations: [CLLocation]) {
         guard session != nil, session?.pausedAt == nil else { return }
         for loc in locations {
             // Skip inaccurate or stale fixes.
@@ -244,23 +355,11 @@ extension WorkoutStore {
     func logRoute(_ s: RouteTracker.Session, end: Date = Date()) {
         let moving = s.moving(at: end)
         let minutes = max(1, Int((moving / 60).rounded()))
-        // Keep a light copy of the track: points at least ~8 m apart, at most ~1500.
-        var pts: [RoutePoint] = []
-        var alts: [Double] = []
-        var last: CLLocation?
-        for (i, c) in s.points.enumerated() {
-            let loc = CLLocation(latitude: c.latitude, longitude: c.longitude)
-            if let l = last, loc.distance(from: l) < 8 { continue }
-            pts.append(RoutePoint(lat: c.latitude, lon: c.longitude))
-            if i < s.altitudes.count { alts.append(s.altitudes[i]) }
-            last = loc
-        }
-        if pts.count > 1500 {
-            let step = Double(pts.count) / 1500
-            let idx = stride(from: 0.0, to: Double(pts.count), by: step).map { Int($0) }
-            pts = idx.map { pts[$0] }
-            if alts.count == s.points.count || alts.count >= (idx.last ?? 0) + 1 { alts = idx.compactMap { $0 < alts.count ? alts[$0] : nil } }
-        }
+        // Keep a light copy of the track, always with its start and end.
+        let all = s.points.map(RoutePoint.init)
+        let kept = thinnedIndices(all)
+        let pts = kept.map { all[$0] }
+        let alts = kept.compactMap { $0 < s.altitudes.count ? s.altitudes[$0] : nil }
         // 12-minute Cooper test: VO2max = (metres - 504.9) / 44.73.
         var vo2: Double?
         if let limit = s.testDuration, moving >= limit - 15, s.distance > 600 {
@@ -293,6 +392,19 @@ func speedString(_ metresPerSecond: Double?, useKm: Bool) -> String {
 
 extension Workout {
     var routeCoordinates: [CLLocationCoordinate2D] {
-        (route ?? []).map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+        (route ?? []).map(\.coordinate)
+    }
+}
+
+extension RoutePoint {
+    init(_ c: CLLocationCoordinate2D) { self.init(lat: c.latitude, lon: c.longitude) }
+    var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: lat, longitude: lon) }
+}
+
+extension PathGuide {
+    /// Follows a route planned by Apple Maps.
+    init?(_ route: MKRoute?) {
+        guard let line = route?.polyline else { return nil }
+        self.init((0..<line.pointCount).map { RoutePoint(line.points()[$0].coordinate) })
     }
 }
