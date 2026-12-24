@@ -48,14 +48,17 @@ enum LiveSessionInfo {
         if let s = routes.session {
             let moving = s.moving(at: now)
             let cycling = s.type == .cycling
+            // While following a line, how far is left matters more than the pace.
+            let left = s.guide?.progress.map { distanceString($0.remaining, useKm: store.useKg) }
             return LiveInfo(
                 kind: "GPS", title: s.type.label, symbol: s.type.symbol, start: s.start,
                 timerStart: now.addingTimeInterval(-moving),
                 pausedElapsed: s.pausedAt != nil ? moving : nil,
                 distance: s.distance, steps: s.steps > 0 ? s.steps : nil,
-                detail: cycling ? speedString(s.speed, useKm: store.useKg)
-                                : paceString(s.speed.flatMap { $0 > 0.3 ? 1 / $0 : nil }, useKm: store.useKg),
-                detailLabel: cycling ? (store.useKg ? "km/h" : "mph") : (store.useKg ? "/km" : "/mi"))
+                detail: left ?? (cycling ? speedString(s.speed, useKm: store.useKg)
+                                         : paceString(s.speed.flatMap { $0 > 0.3 ? 1 / $0 : nil }, useKm: store.useKg)),
+                detailLabel: left != nil ? (s.guide?.back == true ? "to start" : "to end")
+                    : cycling ? (store.useKg ? "km/h" : "mph") : (store.useKg ? "/km" : "/mi"))
         }
         if let s = motion.session {
             return LiveInfo(
