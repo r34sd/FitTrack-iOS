@@ -78,6 +78,8 @@ struct ProgressScreen: View {
                     .padding(.top, 18)
                 }
 
+                GymProgressCard()
+
                 PremiumCard {
                     Overline("Personal records")
                     if records.isEmpty {

@@ -40,6 +40,7 @@ An iPhone fitness app for logging workouts, tracking routes and steps, and train
 - Estimates for BMI, daily calories, protein, water and heart-rate zones
 - Stamina score and a 12-minute test that estimates VO₂max
 - Weekly progress charts and personal records
+- A progress chart for each gym exercise: estimated max, weight, volume or reps
 
 There is also a widget, plus a Live Activity that shows the running session on the Lock Screen and in the Dynamic Island.
 
