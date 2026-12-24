@@ -26,12 +26,6 @@ enum MuscleGroup: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct ExerciseTemplate: Identifiable, Codable, Hashable {
-    var id = UUID()
-    var name: String
-    var muscle: MuscleGroup
-}
-
 struct SetEntry: Identifiable, Codable, Hashable {
     var id = UUID()
     var reps: Int
@@ -44,6 +38,8 @@ struct WorkoutExercise: Identifiable, Codable, Hashable {
     var name: String
     var muscle: MuscleGroup
     var sets: [SetEntry]
+    /// Sets and reps to aim for, when it came from a gym plan.
+    var target: String? = nil
 
     var volume: Double {
         sets.filter(\.done).reduce(0) { $0 + Double($1.reps) * $1.weight }
@@ -154,38 +150,6 @@ struct WeekStat: Identifiable {
     let volume: Double
     let count: Int
     var id: Date { weekStart }
-}
-
-extension ExerciseTemplate {
-    static let library: [ExerciseTemplate] = [
-        .init(name: "Bench Press", muscle: .chest),
-        .init(name: "Incline Dumbbell Press", muscle: .chest),
-        .init(name: "Push-up", muscle: .chest),
-        .init(name: "Chest Fly", muscle: .chest),
-        .init(name: "Deadlift", muscle: .back),
-        .init(name: "Pull-up", muscle: .back),
-        .init(name: "Barbell Row", muscle: .back),
-        .init(name: "Lat Pulldown", muscle: .back),
-        .init(name: "Squat", muscle: .legs),
-        .init(name: "Leg Press", muscle: .legs),
-        .init(name: "Lunge", muscle: .legs),
-        .init(name: "Romanian Deadlift", muscle: .legs),
-        .init(name: "Calf Raise", muscle: .legs),
-        .init(name: "Overhead Press", muscle: .shoulders),
-        .init(name: "Lateral Raise", muscle: .shoulders),
-        .init(name: "Face Pull", muscle: .shoulders),
-        .init(name: "Bicep Curl", muscle: .arms),
-        .init(name: "Hammer Curl", muscle: .arms),
-        .init(name: "Tricep Pushdown", muscle: .arms),
-        .init(name: "Dips", muscle: .arms),
-        .init(name: "Plank", muscle: .core),
-        .init(name: "Crunch", muscle: .core),
-        .init(name: "Hanging Leg Raise", muscle: .core),
-        .init(name: "Running", muscle: .cardio),
-        .init(name: "Cycling", muscle: .cardio),
-        .init(name: "Rowing Machine", muscle: .cardio),
-        .init(name: "Jump Rope", muscle: .cardio),
-    ]
 }
 
 func durationString(_ interval: TimeInterval) -> String {

@@ -19,6 +19,7 @@ An iPhone fitness app for logging workouts, tracking routes and steps, and train
 **Workouts**
 - Quick logging for running, walking, hiking, cycling, swimming, strength, HIIT, yoga and more, with a calorie estimate
 - Strength sessions with sets, reps, weights and a rest timer
+- Gym plans for dumbbells or a full gym, with set and rep targets, form tips and your last weights filled in
 - Automatic logging of walks, runs, hikes and rides from the iPhone's motion history
 
 **Routes**
@@ -62,10 +63,11 @@ bash -l scripts/build.sh
 bash -l scripts/build.sh run
 ```
 
-The way-back guidance can be tested without an iPhone:
+The way-back guidance and gym plans can be tested without an iPhone:
 
 ```bash
 bash -l scripts/test-wayback.sh
+bash -l scripts/test-gymplans.sh
 ```
 
 Developer Mode must be on in the iPhone's settings. Apps installed with a free Apple ID stop opening after 7 days and need to be installed again.

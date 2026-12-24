@@ -15,6 +15,7 @@ final class WorkoutStore: ObservableObject {
     @Published var dailyGoalMinutes: Int { didSet { defaults.set(dailyGoalMinutes, forKey: "dailyGoalMinutes") } }
     @Published var weightKg: Double { didSet { defaults.set(weightKg, forKey: "weightKg") } }
     @Published var stepGoal: Int { didSet { defaults.set(stepGoal, forKey: "stepGoal") } }
+    @Published var gymProgramme: GymProgramme { didSet { defaults.set(gymProgramme.rawValue, forKey: "gymProgramme") } }
     @Published var profile: UserProfile {
         didSet { if let data = try? JSONEncoder().encode(profile) { defaults.set(data, forKey: "profile") } }
     }
@@ -44,6 +45,7 @@ final class WorkoutStore: ObservableObject {
         dailyGoalMinutes = d.object(forKey: "dailyGoalMinutes") as? Int ?? 30
         weightKg = d.object(forKey: "weightKg") as? Double ?? 70
         stepGoal = d.object(forKey: "stepGoal") as? Int ?? 10_000
+        gymProgramme = GymProgramme(rawValue: d.string(forKey: "gymProgramme") ?? "") ?? .dumbbells
         profile = (d.data(forKey: "profile")).flatMap { try? JSONDecoder().decode(UserProfile.self, from: $0) } ?? UserProfile()
         waterCount = d.object(forKey: "waterCount") as? Int ?? 0
         waterDay = d.string(forKey: "waterDay") ?? ""
@@ -160,11 +162,18 @@ final class WorkoutStore: ObservableObject {
         selectedTab = 1
     }
 
+    func startPlan(_ plan: GymPlan) {
+        var w = Workout(name: plan.name, start: Date())
+        w.exercises = plan.exercises(history: workouts)
+        active = w
+        selectedTab = 1
+    }
+
     func repeatWorkout(_ old: Workout) {
         var w = Workout(name: old.name, start: Date())
         w.exercises = old.exercises.map { ex in
             WorkoutExercise(name: ex.name, muscle: ex.muscle,
-                            sets: ex.sets.map { SetEntry(reps: $0.reps, weight: $0.weight) })
+                            sets: ex.sets.map { SetEntry(reps: $0.reps, weight: $0.weight) }, target: ex.target)
         }
         active = w
         selectedTab = 1

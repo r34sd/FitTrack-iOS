@@ -42,6 +42,8 @@ struct LogWorkoutScreen: View {
             LazyVStack(alignment: .leading, spacing: 12) {
                 ScreenHeader(overline: "New session", title: "Log workout")
 
+                GymPlanCard()
+
                 PremiumCard {
                     Overline("Activity")
                     ActivityGrid(selected: $type)
@@ -498,6 +500,21 @@ struct ActiveWorkoutView: View {
 
             ForEach(workout.exercises) { $exercise in
                 Section {
+                    let tip = ExerciseTemplate.named(exercise.name)?.tip
+                    if exercise.target != nil || tip != nil {
+                        VStack(alignment: .leading, spacing: 2) {
+                            if let target = exercise.target {
+                                Text("Aim for \(target)")
+                                    .font(.labelLarge)
+                                    .foregroundStyle(Ink.gold)
+                            }
+                            if let tip {
+                                Text(tip)
+                                    .font(.bodySmall)
+                                    .foregroundStyle(Ink.text2)
+                            }
+                        }
+                    }
                     ForEach($exercise.sets) { $set in
                         SetRow(number: (exercise.sets.firstIndex { $0.id == set.id } ?? 0) + 1,
                                set: $set,
@@ -672,7 +689,9 @@ struct ExercisePicker: View {
     private var filtered: [ExerciseTemplate] {
         trimmed.isEmpty
             ? ExerciseTemplate.library
-            : ExerciseTemplate.library.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
+            : ExerciseTemplate.library.filter {
+                $0.name.localizedCaseInsensitiveContains(trimmed) || $0.equipment.rawValue.localizedCaseInsensitiveContains(trimmed)
+            }
     }
 
     var body: some View {
@@ -697,7 +716,15 @@ struct ExercisePicker: View {
                                     pick(item)
                                 } label: {
                                     Label {
-                                        Text(item.name).foregroundStyle(Ink.text)
+                                        HStack {
+                                            Text(item.name).foregroundStyle(Ink.text)
+                                            Spacer()
+                                            if item.equipment != .other {
+                                                Text(item.equipment.rawValue)
+                                                    .font(.labelMedium)
+                                                    .foregroundStyle(Ink.text2)
+                                            }
+                                        }
                                     } icon: {
                                         Image(systemName: group.symbol).foregroundStyle(Ink.ember)
                                     }
@@ -711,7 +738,7 @@ struct ExercisePicker: View {
                 }
             }
             .inkList()
-            .searchable(text: $search, prompt: "Search or type a new exercise")
+            .searchable(text: $search, prompt: "Search by name or equipment")
             .navigationTitle("Add Exercise")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
